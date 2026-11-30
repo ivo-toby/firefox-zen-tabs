@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Hybrid Sidebar</title>
+  <link rel="stylesheet" href="sidebar.css">
+</head>
+<body>
+  <header>
+    <span class="brand">Folders</span>
+    <button id="add-folder" type="button">New folder</button>
+  </header>
+  <main>
+    <div id="folders"></div>
+    <section id="loose-section">
+      <div class="section-head">
+        <span>Open tabs</span>
+        <button id="new-tab" type="button">New tab</button>
+      </div>
+      <div id="loose"></div>
+    </section>
+  </main>
+  <footer>
+    <div id="transfer" hidden>
+      <div class="pane-title">Export / import</div>
+      <textarea id="transfer-text" rows="6" spellcheck="false" aria-label="Setup as JSON"></textarea>
+      <div class="row-buttons">
+        <button id="export" type="button">Copy current setup</button>
+        <button id="import" type="button">Replace with pasted setup</button>
+      </div>
+    </div>
+    <div class="footer-bar">
+      <div id="flash" role="status"></div>
+      <button id="toggle-transfer" type="button" class="icon-btn" title="Settings" aria-label="Settings" aria-expanded="false" aria-controls="transfer">&#9881;</button>
+    </div>
+  </footer>
+  <script src="sidebar.js"></script>
+</body>
+</html>

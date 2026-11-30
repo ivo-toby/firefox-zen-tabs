@@ -1,0 +1,118 @@
+:root {
+  color-scheme: light dark;
+  --bg: #f9f9fb;
+  --fg: #15141a;
+  --muted: #6b6a75;
+  --line: #dcdce1;
+  --hover: #e9e9ef;
+  --active: #d7e5ff;
+  --accent: #0060df;
+  --danger: #c50042;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1c1b22;
+    --fg: #fbfbfe;
+    --muted: #a3a2ad;
+    --line: #3a3944;
+    --hover: #2b2a33;
+    --active: #23395f;
+    --accent: #80b5ff;
+    --danger: #ff7d99;
+  }
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--fg);
+  font: 13px/1.35 system-ui, -apple-system, sans-serif;
+}
+header, .section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px 6px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+main { flex: 1; overflow-y: auto; padding-bottom: 8px; }
+#loose-section { margin-top: 10px; border-top: 1px solid var(--line); }
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 2px 8px;
+  cursor: pointer;
+}
+button:hover { background: var(--hover); }
+button:focus-visible, .row:focus-visible, input:focus-visible, textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+header button, .section-head button { font-size: 11px; text-transform: none; letter-spacing: 0; font-weight: 400; }
+button.icon-btn { border: none; padding: 0 5px; min-width: 22px; height: 22px; line-height: 20px; color: var(--muted); }
+button.icon-btn:hover { color: var(--fg); }
+button.link { border: none; color: var(--muted); padding: 4px 10px; font-size: 11px; }
+button.danger { color: var(--danger); }
+
+.folder-head, .row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0 6px 0 8px;
+  cursor: pointer;
+}
+.folder-head { font-weight: 600; }
+.row { padding-left: 26px; }
+#loose .row { padding-left: 10px; }
+.folder-head:hover, .row:hover { background: var(--hover); }
+.row.active { background: var(--active); }
+.row.closed .label { color: var(--muted); }
+.row.closed .icon { opacity: 0.55; }
+.drop { box-shadow: inset 0 2px 0 var(--accent); }
+.folder-head.drop, #loose-section.drop { box-shadow: inset 0 0 0 2px var(--accent); }
+.caret { width: 12px; flex: none; color: var(--muted); font-size: 10px; }
+.label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.icon { width: 16px; height: 16px; flex: none; border-radius: 3px; }
+.icon.letter {
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--line); color: var(--muted); font-size: 10px; font-weight: 600; text-transform: uppercase;
+}
+.dot { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); flex: none; }
+.actions { display: none; flex: none; }
+.folder-head:hover .actions, .row:hover .actions,
+.folder-head:focus-within .actions, .row:focus-within .actions { display: flex; }
+.empty { padding: 4px 10px 6px 26px; color: var(--muted); font-size: 12px; }
+#folders > .empty { padding-left: 10px; }
+
+form.edit { display: grid; gap: 4px; padding: 6px 8px 8px 26px; }
+form.edit.folder-edit { padding-left: 8px; }
+input, textarea {
+  width: 100%;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 3px 6px;
+}
+textarea { font: 11px/1.4 ui-monospace, monospace; resize: vertical; }
+.row-buttons { display: flex; gap: 6px; flex-wrap: wrap; }
+footer { border-top: 1px solid var(--line); }
+#transfer { display: grid; gap: 6px; padding: 10px 10px 8px; border-bottom: 1px solid var(--line); }
+#transfer[hidden] { display: none; }
+.pane-title { color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
+.footer-bar { display: flex; align-items: center; gap: 6px; padding: 3px 6px 3px 10px; min-height: 30px; }
+#flash { flex: 1; min-width: 0; color: var(--muted); font-size: 11px; }
+#toggle-transfer { font-size: 15px; width: 24px; height: 24px; }
+#toggle-transfer[aria-expanded="true"] { color: var(--accent); }
