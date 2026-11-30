@@ -1,15 +1,15 @@
 "use strict";
 
-// Hybrid Sidebar: folders of sites that double as tabs.
+// Pinned Folders: folders of sites that double as tabs.
 // State lives in storage.local. The link between an entry and its tab is stored
 // on the tab itself (sessions.setTabValue), so it survives restarts.
 // No content scripts, no host permissions, no network requests of its own.
 
-const STORE_KEY = "hybridSidebar.v1";
-const BIND_KEY = "hs-item";
+const STORE_KEY = "pinnedFolders.v1";
+const BIND_KEY = "pf-item";
 const MAX_ICON_LEN = 8192;
-const DRAG_ITEM = "text/x-hs-item";
-const DRAG_TAB = "text/x-hs-tab";
+const DRAG_ITEM = "text/x-pf-item";
+const DRAG_TAB = "text/x-pf-tab";
 
 let state = { folders: [] };
 let itemTabs = new Map(); // item id -> tab

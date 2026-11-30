@@ -1,27 +1,40 @@
 {
   "manifest_version": 2,
-  "name": "Hybrid Sidebar",
+  "name": "Pinned Folders",
   "version": "0.2.0",
-  "description": "Folders of sites in the sidebar that double as tabs: click to open or focus, close the tab and the entry stays.",
+  "description": "Folders of pinned sites in the sidebar. Click a site to open or focus its tab; close the tab and the site stays.",
   "homepage_url": "https://github.com/ivo-toby/firefox-zen-tabs",
-  "permissions": ["tabs", "storage", "sessions"],
-  "icons": { "48": "icon.svg", "96": "icon.svg" },
+  "permissions": [
+    "tabs",
+    "storage",
+    "sessions"
+  ],
+  "icons": {
+    "48": "icon.svg",
+    "96": "icon.svg"
+  },
   "sidebar_action": {
-    "default_title": "Hybrid Sidebar",
+    "default_title": "Pinned Folders",
     "default_panel": "sidebar.html",
     "default_icon": "icon.svg"
   },
   "commands": {
     "_execute_sidebar_action": {
-      "suggested_key": { "default": "Alt+Shift+H" },
-      "description": "Toggle Hybrid Sidebar"
+      "suggested_key": {
+        "default": "Alt+Shift+H"
+      },
+      "description": "Toggle Pinned Folders"
     }
   },
   "browser_specific_settings": {
     "gecko": {
-      "id": "hybrid-sidebar@ivo-toby.github.io",
+      "id": "pinned-folders@ivo-toby.github.io",
       "strict_min_version": "115.0",
-      "data_collection_permissions": { "required": ["none"] }
+      "data_collection_permissions": {
+        "required": [
+          "none"
+        ]
+      }
     }
   }
 }

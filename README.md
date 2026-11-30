@@ -1,6 +1,6 @@
-# Hybrid Sidebar
+# Pinned Folders
 
-A Firefox sidebar with folders of sites that double as tabs. Click a site to open it or jump to its tab. Close the tab and the site stays in its folder. Below the folders you see the other tabs in the window.
+A Firefox sidebar with folders of pinned sites. Click a site to open it or jump to its tab. Close the tab and the site stays in its folder. Below the folders you see the other tabs in the window.
 
 ## Use
 
