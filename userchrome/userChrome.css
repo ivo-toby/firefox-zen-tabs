@@ -1,11 +1,24 @@
-/* Hides the native tab strip while the Pinned Folders sidebar is open.
- * The strip comes back when you close the sidebar or open another one.
+/* Hides the native tabs, horizontal or vertical, while the Pinned Folders sidebar is open.
+ * The tabs come back when you close the sidebar or open another one.
  * Installation: see README.md, "Hide the native tabs".
  */
 
 /* "collapse" instead of "display: none", so that the tabs stay rendered and
  * Firefox can finish the closing animation of a tab. */
 :root:has(#sidebar-box[sidebarcommand="pinned-folders_ivo-toby_github_io-sidebar-action"]:not([hidden])) #TabsToolbar {
+  visibility: collapse !important;
+}
+
+/* Vertical tabs sit in a bar with the sidebar icons. Hide that whole bar. With
+ * horizontal tabs the bar holds only the icons, so it stays. Older versions of
+ * Firefox call the bar #sidebar-main. */
+:root:has(#sidebar-box[sidebarcommand="pinned-folders_ivo-toby_github_io-sidebar-action"]:not([hidden]))
+  :is(#sidebar-container, #sidebar-main):has(#vertical-tabs > #tabbrowser-tabs) {
+  visibility: collapse !important;
+}
+/* The drag handle next to that bar. */
+:root:has(#sidebar-box[sidebarcommand="pinned-folders_ivo-toby_github_io-sidebar-action"]:not([hidden])):has(#vertical-tabs > #tabbrowser-tabs)
+  #sidebar-launcher-splitter {
   visibility: collapse !important;
 }
 

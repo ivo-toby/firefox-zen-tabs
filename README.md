@@ -19,12 +19,12 @@ Version 0.3.0 converts the folders of older versions at the first start.
 
 ## Hide the native tabs
 
-This step is optional. With `userchrome/userChrome.css`, Firefox hides its own tab strip while the Pinned Folders sidebar is open. The strip comes back when you close the sidebar.
+This step is optional. With `userchrome/userChrome.css`, Firefox hides its own tabs while the Pinned Folders sidebar is open. This works for horizontal and vertical tabs. With vertical tabs, the bar with the sidebar icons disappears too. Everything comes back when you close the sidebar with Alt+Shift+H.
 
 1. Open `about:config` and set `toolkit.legacyUserProfileCustomizations.stylesheets` to `true`.
 2. Open `about:support`. Next to "Profile Folder" or "Profile Directory", click the button that opens the folder.
 3. Create a folder with the name `chrome` in the profile folder.
-4. Copy `userchrome/userChrome.css` into the `chrome` folder. If you already have a `userChrome.css`, add the rules to that file.
+4. Copy `userchrome/userChrome.css` into the `chrome` folder. The result is `chrome/userChrome.css`. If you already have a `userChrome.css`, add the rules to that file.
 5. Restart Firefox.
 
 To undo this, delete the file and restart Firefox.
