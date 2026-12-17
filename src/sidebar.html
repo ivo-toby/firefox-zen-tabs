@@ -6,11 +6,12 @@
   <link rel="stylesheet" href="sidebar.css">
 </head>
 <body>
-  <header>
-    <span class="brand">Folders</span>
-    <button id="add-folder" type="button">New folder</button>
-  </header>
   <main>
+    <div id="essentials" role="group" aria-label="Essentials"></div>
+    <div class="section-head">
+      <span>Folders</span>
+      <button id="add-folder" type="button">New folder</button>
+    </div>
     <div id="folders"></div>
     <section id="loose-section">
       <div class="section-head">
@@ -34,6 +35,6 @@
       <button id="toggle-transfer" type="button" class="icon-btn" title="Settings" aria-label="Settings" aria-expanded="false" aria-controls="transfer">&#9881;</button>
     </div>
   </footer>
-  <script src="sidebar.js"></script>
+  <script type="module" src="sidebar.js"></script>
 </body>
 </html>

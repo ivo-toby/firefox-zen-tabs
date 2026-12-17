@@ -1,11 +1,13 @@
 {
   "name": "pinned-folders",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
+  "type": "module",
   "description": "Pinned Folders: a Firefox sidebar with folders of sites that stay when you close the tab.",
   "license": "MIT",
   "scripts": {
     "start": "web-ext run",
+    "test": "node --test",
     "lint": "web-ext lint",
     "build": "web-ext build --overwrite-dest",
     "sign": "web-ext sign --channel=unlisted"

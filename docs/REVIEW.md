@@ -1,10 +1,10 @@
 # Security review notes
 
-Written for someone reviewing this extension before it is allowed on a managed machine. The whole extension is five files in `src/`. The only code is `src/sidebar.js`, under 600 lines, with no dependencies and no build step. What you read is what runs.
+Written for someone reviewing this extension before it is allowed on a managed machine. The whole extension is seven files in `src/`. The code is in `sidebar.js`, `tree.js` and `transfer.js`, together under 900 lines, with no dependencies and no build step. What you read is what runs.
 
 ## What it does
 
-It adds a sidebar panel to Firefox. The panel shows folders of sites. Clicking a site focuses its tab or opens one. Closing the tab leaves the site in the folder. Below the folders it lists the other tabs in the window.
+It adds a sidebar panel to Firefox. The panel shows a row of favorite sites and folders of sites. Clicking a site focuses its tab or opens one. Closing the tab leaves the site in the folder. Below the folders it lists the other tabs in the window.
 
 ## Permissions
 
@@ -13,12 +13,16 @@ It adds a sidebar panel to Firefox. The panel shows folders of sites. Clicking a
 | `tabs` | Read the title, address and icon of open tabs to list them, and open, focus or close a tab when the user clicks. |
 | `storage` | Save the folders and their sites in `storage.local`, on this device. |
 | `sessions` | Store one value on a tab (the id of the folder entry it belongs to), so the link survives a browser restart. |
+| `cookies` | Read which container a tab uses, and open a tab in a container. Firefox requires this permission for both. |
+| `contextualIdentities` | Read the names and colors of the containers. The code does not create, change or remove containers. |
+
+The `cookies` permission gives access to cookies only for sites that the extension has a host permission for. It has none, and the code never calls `browser.cookies`.
 
 It requests no host permissions and declares no content scripts, so it cannot read or change the content of any web page. It has no background script.
 
 ## Data
 
-- **Stored:** folder names, and per site a title, an address and the address of its icon. All in `storage.local` in the Firefox profile. `storage.sync` is not used.
+- **Stored:** folder names, and per site a title, an address, the address of its icon, and the id and name of its container. All in `storage.local` in the Firefox profile. `storage.sync` is not used.
 - **Sent anywhere:** nothing. The code contains no `fetch`, `XMLHttpRequest`, `WebSocket` or `sendBeacon` call.
 - **Icons:** the panel shows a tab's icon using the address Firefox reports for that tab. For a site whose tab is closed, Firefox may load that icon image again when the panel is drawn. That is the only request the panel can cause, and it goes to the icon address of a site the user added.
 - **Export and import:** export writes the folder setup as JSON to the clipboard when the user clicks the button. Import reads JSON the user pasted into a text box. Imported entries are limited to `http` and `https` addresses.
@@ -31,9 +35,13 @@ It requests no host permissions and declares no content scripts, so it cannot re
 
 ## How to verify
 
-    grep -nE "fetch\(|XMLHttpRequest|WebSocket|sendBeacon|innerHTML|eval\(|new Function" src/sidebar.js
+    grep -nE "fetch\(|XMLHttpRequest|WebSocket|sendBeacon|innerHTML|eval\(|new Function|browser\.cookies" src/*.js
 
 This returns nothing. `npm run lint` runs Mozilla's own add-on linter over the source.
+
+## Optional stylesheet
+
+`userchrome/userChrome.css` is not part of the extension. A user can copy it into the Firefox profile by hand to hide the native tab strip. It contains only CSS and loads nothing.
 
 ## Distribution
 

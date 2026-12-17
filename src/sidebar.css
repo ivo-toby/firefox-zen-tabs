@@ -31,7 +31,7 @@ body {
   color: var(--fg);
   font: 13px/1.35 system-ui, -apple-system, sans-serif;
 }
-header, .section-head {
+.section-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -54,33 +54,76 @@ button {
   cursor: pointer;
 }
 button:hover { background: var(--hover); }
-button:focus-visible, .row:focus-visible, input:focus-visible, textarea:focus-visible {
+button:focus-visible, .row:focus-visible, .tile:focus-visible, .folder-head:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
-header button, .section-head button { font-size: 11px; text-transform: none; letter-spacing: 0; font-weight: 400; }
+.section-head button { font-size: 11px; text-transform: none; letter-spacing: 0; font-weight: 400; }
 button.icon-btn { border: none; padding: 0 5px; min-width: 22px; height: 22px; line-height: 20px; color: var(--muted); }
 button.icon-btn:hover { color: var(--fg); }
 button.link { border: none; color: var(--muted); padding: 4px 10px; font-size: 11px; }
 button.danger { color: var(--danger); }
 
 .folder-head, .row {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 6px;
   min-height: 28px;
-  padding: 0 6px 0 8px;
+  padding: 0 6px 0 10px;
   cursor: pointer;
 }
 .folder-head { font-weight: 600; }
-.row { padding-left: 26px; }
-#loose .row { padding-left: 10px; }
+.folder { position: relative; }
+.children { margin-left: 14px; }
+
+#essentials {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
+  gap: 6px;
+  padding: 10px 10px 6px;
+}
+#essentials > .empty, #essentials > form { grid-column: 1 / -1; padding: 4px 0; }
+.tile {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 40px;
+  border-radius: 8px;
+  background: var(--hover);
+  cursor: pointer;
+}
+.tile:hover { background: var(--line); }
+.tile.active { background: var(--active); }
+.tile.closed .icon { opacity: 0.55; }
+.tile .icon { width: 20px; height: 20px; }
+
+.contained::before {
+  content: "";
+  position: absolute;
+  background: var(--container);
+  border-radius: 2px;
+}
+.row.contained::before { left: 3px; top: 5px; bottom: 5px; width: 3px; }
+.tile.contained::before { left: 10px; right: 10px; bottom: 3px; height: 3px; }
 .folder-head:hover, .row:hover { background: var(--hover); }
 .row.active { background: var(--active); }
 .row.closed .label { color: var(--muted); }
 .row.closed .icon { opacity: 0.55; }
-.drop { box-shadow: inset 0 2px 0 var(--accent); }
-.folder-head.drop, #loose-section.drop { box-shadow: inset 0 0 0 2px var(--accent); }
+[data-drop="inside"] { box-shadow: inset 0 0 0 2px var(--accent); }
+[data-drop="before"]::after, [data-drop="after"]::after {
+  content: "";
+  position: absolute;
+  background: var(--accent);
+  pointer-events: none;
+}
+.row[data-drop]::after, .folder[data-drop]::after { left: 0; right: 0; height: 2px; }
+.row[data-drop="before"]::after, .folder[data-drop="before"]::after { top: 0; }
+.row[data-drop="after"]::after, .folder[data-drop="after"]::after { bottom: 0; }
+.tile[data-drop]::after { top: 0; bottom: 0; width: 2px; }
+.tile[data-drop="before"]::after { left: -4px; }
+.tile[data-drop="after"]::after { right: -4px; }
 .caret { width: 12px; flex: none; color: var(--muted); font-size: 10px; }
 .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .icon { width: 16px; height: 16px; flex: none; border-radius: 3px; }
@@ -92,12 +135,10 @@ button.danger { color: var(--danger); }
 .actions { display: none; flex: none; }
 .folder-head:hover .actions, .row:hover .actions,
 .folder-head:focus-within .actions, .row:focus-within .actions { display: flex; }
-.empty { padding: 4px 10px 6px 26px; color: var(--muted); font-size: 12px; }
-#folders > .empty { padding-left: 10px; }
+.empty { padding: 4px 10px 6px; color: var(--muted); font-size: 12px; }
 
-form.edit { display: grid; gap: 4px; padding: 6px 8px 8px 26px; }
-form.edit.folder-edit { padding-left: 8px; }
-input, textarea {
+form.edit { display: grid; gap: 4px; padding: 6px 8px 8px; }
+input, select, textarea {
   width: 100%;
   font: inherit;
   color: inherit;
@@ -106,6 +147,7 @@ input, textarea {
   border-radius: 4px;
   padding: 3px 6px;
 }
+select { background: var(--bg); }
 textarea { font: 11px/1.4 ui-monospace, monospace; resize: vertical; }
 .row-buttons { display: flex; gap: 6px; flex-wrap: wrap; }
 footer { border-top: 1px solid var(--line); }

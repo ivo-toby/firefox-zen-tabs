@@ -1,13 +1,15 @@
 {
   "manifest_version": 2,
   "name": "Pinned Folders",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Folders of pinned sites in the sidebar. Click a site to open or focus its tab; close the tab and the site stays.",
   "homepage_url": "https://github.com/ivo-toby/firefox-zen-tabs",
   "permissions": [
     "tabs",
     "storage",
-    "sessions"
+    "sessions",
+    "cookies",
+    "contextualIdentities"
   ],
   "icons": {
     "48": "icon.svg",

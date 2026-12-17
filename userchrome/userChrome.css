@@ -1,0 +1,24 @@
+/* Hides the native tab strip while the Pinned Folders sidebar is open.
+ * The strip comes back when you close the sidebar or open another one.
+ * Installation: see README.md, "Hide the native tabs".
+ */
+
+/* "collapse" instead of "display: none", so that the tabs stay rendered and
+ * Firefox can finish the closing animation of a tab. */
+:root:has(#sidebar-box[sidebarcommand="pinned-folders_ivo-toby_github_io-sidebar-action"]:not([hidden])) #TabsToolbar {
+  visibility: collapse !important;
+}
+
+/* The window buttons sit in the tab strip. Firefox has a second set in the
+ * address bar for windows without a strip. Show that set, unless the menu bar
+ * is always visible, because the buttons are in the menu bar then. */
+:root[customtitlebar]:has(#sidebar-box[sidebarcommand="pinned-folders_ivo-toby_github_io-sidebar-action"]:not([hidden]))
+  #toolbar-menubar:is([autohide], [collapsed]) ~ #nav-bar > .titlebar-buttonbox-container {
+  display: flex !important;
+}
+@media (-moz-platform: macos) {
+  :root[customtitlebar]:has(#sidebar-box[sidebarcommand="pinned-folders_ivo-toby_github_io-sidebar-action"]:not([hidden]))
+    #nav-bar > .titlebar-buttonbox-container {
+    display: flex !important;
+  }
+}

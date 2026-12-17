@@ -1,30 +1,39 @@
-"use strict";
-
-// Pinned Folders: folders of sites that double as tabs.
+// Pinned Folders: Essentials and folders of sites that double as tabs.
 // State lives in storage.local. The link between an entry and its tab is stored
 // on the tab itself (sessions.setTabValue), so it survives restarts.
 // No content scripts, no host permissions, no network requests of its own.
 
-const STORE_KEY = "pinnedFolders.v1";
+import {
+  ESSENTIALS, ROOT, allSites, convertV1, emptyState, find, insert, isFolder, move, remove, sitesIn, update,
+} from "./tree.js";
+import { exportState, importState, isOpenable, resolveContainer } from "./transfer.js";
+
+const STORE_KEY = "pinnedFolders.v2";
+const OLD_STORE_KEY = "pinnedFolders.v1";
 const BIND_KEY = "pf-item";
+const NO_CONTAINER = "firefox-default";
 const MAX_ICON_LEN = 8192;
-const DRAG_ITEM = "text/x-pf-item";
+const DRAG_SITE = "text/x-pf-site";
+const DRAG_FOLDER = "text/x-pf-folder";
 const DRAG_TAB = "text/x-pf-tab";
 
-let state = { folders: [] };
-let itemTabs = new Map(); // item id -> tab
+let state = emptyState();
+let revision = 0; // counts local changes, so a slow read cannot undo one
+let contexts = []; // the containers of this Firefox profile
+let siteTabs = new Map(); // site id -> tab
 let looseTabs = []; // tabs in this window that belong to no entry
 let windowId = null;
-let editing = null; // { kind: "folder" | "item", id }
+let editingId = null;
 let dragging = false;
 let pending = false;
 let syncTimer = null;
 let flashTimer = null;
 const closing = new Set();
+const opening = new Set();
 
 const $ = (id) => document.getElementById(id);
 const uid = () => crypto.randomUUID();
-const isOpenable = (url) => /^https?:\/\//i.test(url || "");
+const run = (handler) => Promise.resolve(handler()).catch(console.error);
 
 function el(tag, attrs = {}, ...kids) {
   const node = document.createElement(tag);
@@ -47,30 +56,39 @@ function flash(message) {
 
 // ---------- state ----------
 
-const allItems = () => state.folders.flatMap((folder) => folder.items);
-
-function findItem(id) {
-  for (const folder of state.folders) {
-    const index = folder.items.findIndex((item) => item.id === id);
-    if (index !== -1) return { folder, item: folder.items[index], index };
-  }
-  return null;
-}
-
 async function loadState() {
-  const stored = await browser.storage.local.get(STORE_KEY);
-  const value = stored[STORE_KEY];
-  state = value && Array.isArray(value.folders) ? value : { folders: [] };
+  const before = revision;
+  const stored = await browser.storage.local.get([STORE_KEY, OLD_STORE_KEY]);
+  if (before !== revision) return;
+  const current = stored[STORE_KEY];
+  const old = stored[OLD_STORE_KEY];
+  if (current && Array.isArray(current.folders)) state = current;
+  else if (old && Array.isArray(old.folders)) await saveState(convertV1(old));
+  else state = emptyState();
 }
 
-async function saveState() {
+async function saveState(next) {
+  state = next;
+  revision += 1;
   await browser.storage.local.set({ [STORE_KEY]: state });
 }
 
-async function commit() {
-  await saveState();
+async function commit(next) {
+  if (next !== state) await saveState(next);
   await sync();
 }
+
+// ---------- containers ----------
+
+async function loadContexts() {
+  // The query fails when containers are turned off in this profile.
+  contexts = await browser.contextualIdentities.query({}).catch(() => []);
+}
+
+const contextOfTab = (tab) =>
+  contexts.find((context) => context.cookieStoreId === tab.cookieStoreId) || null;
+
+const toContainer = (context) => (context ? { id: context.cookieStoreId, name: context.name } : null);
 
 // ---------- tabs ----------
 
@@ -82,25 +100,27 @@ function sameOrigin(a, b) {
   }
 }
 
-function rememberIcons() {
-  let changed = false;
-  for (const [id, tab] of itemTabs) {
-    const found = findItem(id);
+// Copies the icon, and an unknown container, from linked tabs to their entries.
+function learnFromTabs(current) {
+  let next = current;
+  for (const site of allSites(current)) {
+    const tab = siteTabs.get(site.id);
+    if (!tab) continue;
     const icon = tab.favIconUrl;
-    if (!found || !icon || icon.length > MAX_ICON_LEN) continue;
-    if (tab.status !== "complete" || !sameOrigin(tab.url, found.item.url)) continue;
-    if (found.item.icon !== icon) {
-      found.item.icon = icon;
-      changed = true;
+    const isNewIcon = icon && icon !== site.icon && icon.length <= MAX_ICON_LEN &&
+      tab.status === "complete" && sameOrigin(tab.url, site.url);
+    if (isNewIcon) next = update(next, site.id, { icon });
+    if (site.container === undefined) {
+      next = update(next, site.id, { container: toContainer(contextOfTab(tab)) });
     }
   }
-  return changed;
+  return next;
 }
 
 async function sync() {
-  await loadState();
+  await Promise.all([loadState(), loadContexts()]);
   const tabs = (await browser.tabs.query({})).filter((tab) => !closing.has(tab.id));
-  const known = new Set(allItems().map((item) => item.id));
+  const known = new Set(allSites(state).map((site) => site.id));
   const claims = [];
 
   await Promise.all(tabs.map(async (tab) => {
@@ -131,12 +151,13 @@ async function sync() {
     bound.add(tab.id);
   }
 
-  itemTabs = next;
+  siteTabs = next;
   looseTabs = tabs
     .filter((tab) => tab.windowId === windowId && !bound.has(tab.id))
     .sort((a, b) => a.index - b.index);
 
-  if (rememberIcons()) await saveState();
+  const learned = learnFromTabs(state);
+  if (learned !== state) await saveState(learned);
   render();
 }
 
@@ -150,95 +171,120 @@ async function focusTab(tab) {
   if (tab.windowId !== windowId) await browser.windows.update(tab.windowId, { focused: true });
 }
 
-async function openItem(item) {
-  const tab = itemTabs.get(item.id);
+async function openSite(site) {
+  const tab = siteTabs.get(site.id);
   if (tab) return focusTab(tab);
-  if (!isOpenable(item.url)) return flash("Only http(s) addresses can be opened.");
-  const created = await browser.tabs.create({ url: item.url, active: true });
-  await browser.sessions.setTabValue(created.id, BIND_KEY, item.id);
-  scheduleSync();
+  if (!isOpenable(site.url)) return flash("Only http(s) addresses can be opened.");
+  const context = resolveContainer(site.container, contexts);
+  if (site.container && !context) {
+    return flash(`The container "${site.container.name}" does not exist. Edit the entry to choose another one.`);
+  }
+  if (opening.has(site.id)) return;
+  opening.add(site.id);
+  try {
+    const created = await browser.tabs.create({
+      url: site.url,
+      active: true,
+      cookieStoreId: context ? context.cookieStoreId : NO_CONTAINER,
+    });
+    await browser.sessions.setTabValue(created.id, BIND_KEY, site.id);
+    await sync();
+  } finally {
+    opening.delete(site.id);
+  }
 }
 
-async function resetItem(item) {
-  const tab = itemTabs.get(item.id);
-  if (!tab) return openItem(item);
-  await browser.tabs.update(tab.id, { url: item.url, active: true });
+async function resetSite(site) {
+  const tab = siteTabs.get(site.id);
+  if (!tab) return openSite(site);
+  await browser.tabs.update(tab.id, { url: site.url, active: true });
 }
 
-async function closeItemTab(item) {
-  const tab = itemTabs.get(item.id);
+async function closeSiteTab(site) {
+  const tab = siteTabs.get(site.id);
   if (tab) await browser.tabs.remove(tab.id);
 }
 
-async function addTab(tab, folderId, beforeId) {
+async function addTab(tab, target) {
   if (!isOpenable(tab.url)) return flash("Only http(s) pages can be added.");
-  const folder = state.folders.find((entry) => entry.id === folderId);
-  if (!folder) return;
-  const item = { id: uid(), title: tab.title || tab.url, url: tab.url };
-  if (tab.favIconUrl && tab.favIconUrl.length <= MAX_ICON_LEN) item.icon = tab.favIconUrl;
-  const at = beforeId ? folder.items.findIndex((entry) => entry.id === beforeId) : -1;
-  if (at === -1) folder.items.push(item);
-  else folder.items.splice(at, 0, item);
-  folder.collapsed = false;
+  const icon = tab.favIconUrl;
+  const site = {
+    id: uid(),
+    title: tab.title || tab.url,
+    url: tab.url,
+    container: toContainer(contextOfTab(tab)),
+    ...(icon && icon.length <= MAX_ICON_LEN ? { icon } : {}),
+  };
+  const next = insert(state, site, target);
+  if (next === state) return;
   // Save first, so another window never sees a link to an entry it does not know.
-  await saveState();
-  await browser.sessions.setTabValue(tab.id, BIND_KEY, item.id);
+  await saveState(next);
+  await browser.sessions.setTabValue(tab.id, BIND_KEY, site.id);
   await sync();
 }
 
-async function addCurrentTab(folderId) {
+async function addCurrentTab(parentId) {
   const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
   if (!tab) return;
-  for (const linked of itemTabs.values()) {
+  for (const linked of siteTabs.values()) {
     if (linked.id === tab.id) return flash("This tab already belongs to an entry.");
   }
-  await addTab(tab, folderId);
+  await addTab(tab, { parentId });
 }
 
-async function moveItem(itemId, folderId, beforeId) {
-  if (itemId === beforeId) return;
-  const found = findItem(itemId);
-  const target = state.folders.find((entry) => entry.id === folderId);
-  if (!found || !target) return;
-  found.folder.items.splice(found.index, 1);
-  const at = beforeId ? target.items.findIndex((entry) => entry.id === beforeId) : -1;
-  if (at === -1) target.items.push(found.item);
-  else target.items.splice(at, 0, found.item);
-  target.collapsed = false;
-  await commit();
+async function addFolder(parentId) {
+  const folder = { id: uid(), name: "New folder", collapsed: false, children: [] };
+  editingId = folder.id;
+  await commit(insert(state, folder, { parentId }));
 }
 
-// Removes the entry. Its tab, if any, stays open and becomes a normal tab.
-async function deleteItem(itemId) {
-  const found = findItem(itemId);
+// Removes a site, or a folder with everything in it. Open tabs stay open and
+// become normal tabs.
+async function removeNode(id) {
+  const found = find(state, id);
   if (!found) return;
-  const tab = itemTabs.get(itemId);
-  found.folder.items.splice(found.index, 1);
-  await saveState();
-  if (tab) await browser.sessions.removeTabValue(tab.id, BIND_KEY).catch(() => {});
-  await sync();
-}
-
-async function deleteFolder(folderId) {
-  const index = state.folders.findIndex((entry) => entry.id === folderId);
-  if (index === -1) return;
-  const tabs = state.folders[index].items.map((item) => itemTabs.get(item.id)).filter(Boolean);
-  state.folders.splice(index, 1);
-  await saveState();
+  const tabs = sitesIn([found.node]).map((site) => siteTabs.get(site.id)).filter(Boolean);
+  await saveState(remove(state, id));
   await Promise.all(tabs.map((tab) => browser.sessions.removeTabValue(tab.id, BIND_KEY).catch(() => {})));
   await sync();
 }
 
+async function moveLooseTab(tabId, target, position) {
+  const tab = looseTabs.find((entry) => entry.id === tabId);
+  if (!tab || tab.id === target.id) return;
+  // tabs.move takes the final index, counted without the moved tab.
+  const shift = tab.index < target.index ? -1 : 0;
+  const index = target.index + shift + (position === "after" ? 1 : 0);
+  await browser.tabs.move(tab.id, { index });
+}
+
 // ---------- rendering ----------
 
-function isTyping() {
+function isEditing() {
   const active = document.activeElement;
-  return Boolean(active && (active.tagName === "INPUT" || active.tagName === "TEXTAREA"));
+  return Boolean(active && active.closest("form.edit"));
 }
 
 function stopEditing() {
-  editing = null;
+  editingId = null;
   if (document.activeElement) document.activeElement.blur();
+}
+
+function startEditing(id) {
+  editingId = id;
+  render();
+}
+
+function markContainer(node, context) {
+  if (!context) return node;
+  node.classList.add("contained");
+  node.style.setProperty("--container", context.colorCode);
+  return node;
+}
+
+function tooltip(address, context, container) {
+  const name = context ? context.name : container && `${container.name} (missing)`;
+  return name ? `${address}\nContainer: ${name}` : address;
 }
 
 function iconFor(src, title) {
@@ -258,186 +304,286 @@ function iconButton(glyph, label, handler, extraClass) {
     text: glyph,
     onclick: (event) => {
       event.stopPropagation();
-      Promise.resolve(handler()).catch(console.error);
+      run(handler);
     },
   });
 }
 
 function activate(node, handler) {
-  node.addEventListener("click", () => Promise.resolve(handler()).catch(console.error));
+  node.addEventListener("click", () => run(handler));
   node.addEventListener("keydown", (event) => {
     if (event.target !== node) return;
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
-      Promise.resolve(handler()).catch(console.error);
+      run(handler);
     }
   });
 }
 
-function acceptDrops(node, onDrop, acceptTabs = true) {
-  const accepts = (event) => {
-    const types = Array.from(event.dataTransfer.types);
-    return types.includes(DRAG_ITEM) || (acceptTabs && types.includes(DRAG_TAB));
-  };
+// Where in a node the pointer is. Each function returns "before", "after" or "inside".
+const inRow = (event, node) => {
+  const box = node.getBoundingClientRect();
+  return event.clientY < box.top + box.height / 2 ? "before" : "after";
+};
+const inTile = (event, node) => {
+  const box = node.getBoundingClientRect();
+  return event.clientX < box.left + box.width / 2 ? "before" : "after";
+};
+const inFolderHead = (event, node) => {
+  // The top level holds folders only, so a site or tab always goes inside.
+  if (!event.dataTransfer.types.includes(DRAG_FOLDER) && node.dataset.parent === ROOT) return "inside";
+  const box = node.getBoundingClientRect();
+  const part = (event.clientY - box.top) / box.height;
+  if (part < 0.3) return "before";
+  return part > 0.7 ? "after" : "inside";
+};
+const inside = () => "inside";
+
+function clearDropMarks() {
+  for (const node of document.querySelectorAll("[data-drop]")) delete node.dataset.drop;
+}
+
+function acceptDrops(node, types, positionOf, onDrop, marked = node) {
+  const accepts = (event) => types.some((type) => event.dataTransfer.types.includes(type));
   node.addEventListener("dragover", (event) => {
     if (!accepts(event)) return;
     event.preventDefault();
     event.stopPropagation();
     event.dataTransfer.dropEffect = "move";
-    node.classList.add("drop");
+    clearDropMarks();
+    marked.dataset.drop = positionOf(event, node);
   });
-  node.addEventListener("dragleave", () => node.classList.remove("drop"));
+  node.addEventListener("dragleave", () => { delete marked.dataset.drop; });
   node.addEventListener("drop", (event) => {
     if (!accepts(event)) return;
     event.preventDefault();
     event.stopPropagation();
-    node.classList.remove("drop");
-    const itemId = event.dataTransfer.getData(DRAG_ITEM);
-    const tabId = Number(event.dataTransfer.getData(DRAG_TAB));
-    Promise.resolve(onDrop({ itemId, tabId })).catch(console.error);
+    clearDropMarks();
+    const data = {
+      nodeId: event.dataTransfer.getData(DRAG_SITE) || event.dataTransfer.getData(DRAG_FOLDER),
+      tabId: Number(event.dataTransfer.getData(DRAG_TAB)),
+    };
+    const position = positionOf(event, node);
+    run(() => onDrop(data, position));
   });
 }
 
 function makeDraggable(node, type, value) {
   node.draggable = true;
   node.addEventListener("dragstart", (event) => {
+    event.stopPropagation();
     dragging = true;
     event.dataTransfer.setData(type, String(value));
     event.dataTransfer.effectAllowed = "move";
   });
   node.addEventListener("dragend", () => {
     dragging = false;
+    clearDropMarks();
     if (pending) render();
   });
 }
 
-async function dropInto(folderId, beforeId, { itemId, tabId }) {
-  if (itemId) return moveItem(itemId, folderId, beforeId);
-  const tab = looseTabs.find((entry) => entry.id === tabId);
-  if (tab) return addTab(tab, folderId, beforeId);
+function targetFor(node, parentId, position) {
+  if (position === "before") return { parentId, beforeId: node.id };
+  if (position === "after") return { parentId, afterId: node.id };
+  return { parentId: node.id };
 }
 
-function editForm(fields, onSave, onDelete, deleteLabel, extraClass) {
-  const inputs = fields.map((field) =>
-    el("input", { type: "text", value: field.value, placeholder: field.label, "aria-label": field.label }));
-  const form = el("form", { class: "edit" + (extraClass ? " " + extraClass : "") },
-    ...inputs,
+async function dropInto(target, { nodeId, tabId }) {
+  if (nodeId) return commit(move(state, nodeId, target));
+  const tab = looseTabs.find((entry) => entry.id === tabId);
+  if (tab) return addTab(tab, target);
+}
+
+function textInput(label, value) {
+  return el("input", { type: "text", value, placeholder: label, "aria-label": label });
+}
+
+// extraButtons and the delete button run outside the form, so they close it first.
+function editForm({ fields, onSave, onDelete, deleteLabel, confirmLabel, extraButtons = [] }) {
+  const leaveAnd = (handler) => () => { stopEditing(); render(); run(handler); };
+  const deleteButton = el("button", { type: "button", class: "danger", text: deleteLabel });
+  let confirmed = !confirmLabel;
+  deleteButton.addEventListener("click", () => {
+    if (confirmed) return leaveAnd(onDelete)();
+    confirmed = true;
+    deleteButton.textContent = confirmLabel;
+  });
+  const form = el("form", { class: "edit" },
+    ...fields,
     el("div", { class: "row-buttons" },
       el("button", { type: "submit", text: "Save" }),
-      el("button", { type: "button", text: "Cancel", onclick: () => { stopEditing(); render(); } }),
-      el("button", {
-        type: "button",
-        class: "danger",
-        text: deleteLabel,
-        onclick: () => { stopEditing(); Promise.resolve(onDelete()).catch(console.error); },
-      })));
+      el("button", { type: "button", text: "Cancel", onclick: leaveAnd(() => {}) }),
+      ...extraButtons.map(([text, handler]) => el("button", { type: "button", text, onclick: leaveAnd(handler) })),
+      deleteButton));
   form.addEventListener("submit", (event) => {
     event.preventDefault();
-    const values = inputs.map((input) => input.value.trim());
     stopEditing();
-    Promise.resolve(onSave(values)).catch(console.error);
+    run(onSave);
   });
   form.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") { stopEditing(); render(); }
+    if (event.key === "Escape") leaveAnd(() => {})();
   });
-  setTimeout(() => { inputs[0].focus(); inputs[0].select(); }, 0);
+  setTimeout(() => { fields[0].focus(); fields[0].select(); }, 0);
   return form;
 }
 
-function renderItem(folder, item) {
-  if (editing && editing.kind === "item" && editing.id === item.id) {
-    return editForm(
-      [{ label: "Name", value: item.title }, { label: "Home address", value: item.url }],
-      async ([title, url]) => {
-        // Look the entry up again: state may have been reloaded while typing.
-        const found = findItem(item.id);
-        if (!found) return sync();
-        if (title) found.item.title = title;
-        if (url && isOpenable(url)) {
-          if (url !== found.item.url) delete found.item.icon;
-          found.item.url = url;
-        } else if (url) {
-          flash("Address not changed: it must start with http:// or https://");
-        }
-        await commit();
-      },
-      () => deleteItem(item.id),
-      "Remove entry");
-  }
+const KEEP = "keep"; // the container of this entry does not exist here
 
-  const tab = itemTabs.get(item.id);
-  const isActive = Boolean(tab && tab.active && tab.windowId === windowId);
-  const row = el("div", {
-    class: "row" + (tab ? "" : " closed") + (isActive ? " active" : ""),
-    tabindex: "0",
-    role: "button",
-    title: tab ? tab.url : item.url,
-  },
-    iconFor((tab && tab.favIconUrl) || item.icon, item.title),
-    el("span", { class: "label", text: item.title }),
-    tab ? el("span", { class: "dot", title: "Open" }) : null,
-    el("span", { class: "actions" },
-      tab ? iconButton("↺", "Back to home address", () => resetItem(item)) : null,
-      tab ? iconButton("×", "Close tab, keep entry", () => closeItemTab(item)) : null,
-      iconButton("✎", "Edit entry", () => { editing = { kind: "item", id: item.id }; render(); })));
-
-  activate(row, () => openItem(item));
-  makeDraggable(row, DRAG_ITEM, item.id);
-  acceptDrops(row, (data) => dropInto(folder.id, item.id, data));
-  return row;
+function containerSelect(site) {
+  const context = resolveContainer(site.container, contexts);
+  const isMissing = Boolean(site.container) && !context;
+  const selected = context ? context.cookieStoreId : isMissing ? KEEP : "";
+  const option = (value, text) => el("option", { value, text, selected: value === selected });
+  return el("select", { "aria-label": "Container" },
+    option("", "No container"),
+    isMissing ? option(KEEP, `${site.container.name} (missing)`) : null,
+    ...contexts.map((entry) => option(entry.cookieStoreId, entry.name)));
 }
 
-function renderFolder(folder) {
-  const box = el("div", { class: "folder" });
+function siteForm(site) {
+  const title = textInput("Name", site.title);
+  const url = textInput("Home address", site.url);
+  const container = containerSelect(site);
+  const save = async () => {
+    const address = url.value.trim();
+    if (address && !isOpenable(address)) {
+      flash("Address not changed: it must start with http:// or https://");
+    }
+    const isNewAddress = isOpenable(address) && address !== site.url;
+    const chosen = contexts.find((entry) => entry.cookieStoreId === container.value);
+    await commit(update(state, site.id, {
+      title: title.value.trim() || site.title,
+      ...(isNewAddress ? { url: address, icon: undefined } : {}),
+      ...(container.value === KEEP ? {} : { container: toContainer(chosen) }),
+    }));
+  };
+  return editForm({
+    fields: [title, url, container],
+    onSave: save,
+    onDelete: () => removeNode(site.id),
+    deleteLabel: "Remove entry",
+    extraButtons: siteTabs.has(site.id)
+      ? [["Back to home address", () => resetSite(site)], ["Close tab", () => closeSiteTab(site)]]
+      : [],
+  });
+}
 
-  if (editing && editing.kind === "folder" && editing.id === folder.id) {
-    box.append(editForm(
-      [{ label: "Folder name", value: folder.name }],
-      async ([name]) => {
-        const fresh = state.folders.find((entry) => entry.id === folder.id);
-        if (fresh && name) fresh.name = name;
-        await commit();
-      },
-      () => deleteFolder(folder.id),
-      "Delete folder",
-      "folder-edit"));
+function folderForm(folder) {
+  const name = textInput("Folder name", folder.name);
+  const count = sitesIn(folder.children).length;
+  const isFilled = folder.children.length > 0;
+  return editForm({
+    fields: [name],
+    onSave: () => commit(update(state, folder.id, { name: name.value.trim() || folder.name })),
+    onDelete: () => removeNode(folder.id),
+    deleteLabel: "Delete folder",
+    confirmLabel: isFilled && `Delete with all content (${count} ${count === 1 ? "site" : "sites"})?`,
+  });
+}
+
+const isActive = (tab) => Boolean(tab && tab.active && tab.windowId === windowId);
+
+function siteAttributes(site, tab, className) {
+  return {
+    class: className + (tab ? "" : " closed") + (isActive(tab) ? " active" : ""),
+    tabindex: "0",
+    role: "button",
+    "data-id": site.id,
+  };
+}
+
+function renderEssential(site) {
+  if (editingId === site.id) return siteForm(site);
+  const tab = siteTabs.get(site.id);
+  const context = resolveContainer(site.container, contexts);
+  const tile = el("div", {
+    ...siteAttributes(site, tab, "tile"),
+    title: `${site.title}\n${tooltip(tab ? tab.url : site.url, context, site.container)}`,
+    "aria-label": site.title,
+    oncontextmenu: (event) => { event.preventDefault(); startEditing(site.id); },
+  }, iconFor((tab && tab.favIconUrl) || site.icon, site.title));
+  activate(tile, () => openSite(site));
+  makeDraggable(tile, DRAG_SITE, site.id);
+  acceptDrops(tile, [DRAG_SITE, DRAG_TAB], inTile,
+    (data, position) => dropInto(targetFor(site, ESSENTIALS, position), data));
+  return markContainer(tile, context);
+}
+
+function renderSite(site, parentId) {
+  if (editingId === site.id) return siteForm(site);
+  const tab = siteTabs.get(site.id);
+  const context = resolveContainer(site.container, contexts);
+  const row = el("div", {
+    ...siteAttributes(site, tab, "row"),
+    title: tooltip(tab ? tab.url : site.url, context, site.container),
+  },
+    iconFor((tab && tab.favIconUrl) || site.icon, site.title),
+    el("span", { class: "label", text: site.title }),
+    tab ? el("span", { class: "dot", title: "Open" }) : null,
+    el("span", { class: "actions" },
+      tab ? iconButton("↺", "Back to home address", () => resetSite(site)) : null,
+      tab ? iconButton("×", "Close tab, keep entry", () => closeSiteTab(site)) : null,
+      iconButton("✎", "Edit entry", () => startEditing(site.id))));
+
+  activate(row, () => openSite(site));
+  makeDraggable(row, DRAG_SITE, site.id);
+  acceptDrops(row, [DRAG_SITE, DRAG_FOLDER, DRAG_TAB], inRow,
+    (data, position) => dropInto(targetFor(site, parentId, position), data));
+  return markContainer(row, context);
+}
+
+function renderFolder(folder, parentId) {
+  const box = el("div", { class: "folder", "data-id": folder.id });
+
+  if (editingId === folder.id) {
+    box.append(folderForm(folder));
   } else {
     const head = el("div", {
       class: "folder-head",
       tabindex: "0",
       role: "button",
       "aria-expanded": String(!folder.collapsed),
+      "data-parent": parentId,
     },
       el("span", { class: "caret", text: folder.collapsed ? "▸" : "▾" }),
       el("span", { class: "label", text: folder.name }),
       el("span", { class: "actions" },
         iconButton("+", "Add current tab to this folder", () => addCurrentTab(folder.id)),
-        iconButton("✎", "Rename or delete folder", () => { editing = { kind: "folder", id: folder.id }; render(); })));
-    activate(head, async () => {
-      const fresh = state.folders.find((entry) => entry.id === folder.id);
-      if (fresh) fresh.collapsed = !fresh.collapsed;
-      await commit();
+        iconButton("⊞", "New folder in this folder", () => addFolder(folder.id)),
+        iconButton("✎", "Rename or delete folder", () => startEditing(folder.id))));
+    activate(head, () => {
+      const found = find(state, folder.id);
+      if (found) return commit(update(state, folder.id, { collapsed: !found.node.collapsed }));
     });
-    acceptDrops(head, (data) => dropInto(folder.id, null, data));
+    makeDraggable(head, DRAG_FOLDER, folder.id);
+    acceptDrops(head, [DRAG_SITE, DRAG_FOLDER, DRAG_TAB], inFolderHead,
+      (data, position) => dropInto(targetFor(folder, parentId, position), data), box);
     box.append(head);
   }
 
   if (!folder.collapsed) {
-    if (folder.items.length === 0) {
-      box.append(el("div", { class: "empty", text: "Empty. Drag a tab here, or use + on the folder." }));
+    const children = el("div", { class: "children" });
+    if (folder.children.length === 0) {
+      children.append(el("div", { class: "empty", text: "Empty. Drag a tab here, or use + on the folder." }));
     }
-    for (const item of folder.items) box.append(renderItem(folder, item));
+    for (const node of folder.children) {
+      children.append(isFolder(node) ? renderFolder(node, folder.id) : renderSite(node, folder.id));
+    }
+    box.append(children);
   }
   return box;
 }
 
 function renderLooseTab(tab) {
   const title = tab.title || tab.url || "New tab";
+  const context = contextOfTab(tab);
   const row = el("div", {
     class: "row" + (tab.active ? " active" : ""),
     tabindex: "0",
     role: "button",
-    title: tab.url,
+    "data-tab": tab.id,
+    title: tooltip(tab.url, context),
   },
     iconFor(tab.favIconUrl, title),
     el("span", { class: "label", text: title }),
@@ -445,22 +591,28 @@ function renderLooseTab(tab) {
       iconButton("×", "Close tab", () => browser.tabs.remove(tab.id))));
   activate(row, () => focusTab(tab));
   makeDraggable(row, DRAG_TAB, tab.id);
-  return row;
+  acceptDrops(row, [DRAG_TAB], inRow, ({ tabId }, position) => moveLooseTab(tabId, tab, position));
+  return markContainer(row, context);
 }
 
 function render() {
-  if (dragging || isTyping()) {
+  if (dragging || isEditing()) {
     pending = true;
     return;
   }
   pending = false;
 
+  const essentials = $("essentials");
+  essentials.replaceChildren(...state.essentials.map(renderEssential));
+  if (state.essentials.length === 0) {
+    essentials.append(el("div", { class: "empty", text: "Drag your most used sites here." }));
+  }
+
   const folders = $("folders");
-  folders.replaceChildren();
+  folders.replaceChildren(...state.folders.map((folder) => renderFolder(folder, ROOT)));
   if (state.folders.length === 0) {
     folders.append(el("div", { class: "empty", text: "No folders yet. Create one, then drag tabs into it." }));
   }
-  for (const folder of state.folders) folders.append(renderFolder(folder));
 
   const loose = $("loose");
   loose.replaceChildren();
@@ -472,15 +624,6 @@ function render() {
 
 // ---------- export / import ----------
 
-function exportSetup() {
-  const folders = state.folders.map((folder) => ({
-    name: folder.name,
-    collapsed: Boolean(folder.collapsed),
-    items: folder.items.map((item) => ({ title: item.title, url: item.url })),
-  }));
-  return JSON.stringify({ folders }, null, 2);
-}
-
 async function importSetup(text) {
   let parsed;
   try {
@@ -488,36 +631,17 @@ async function importSetup(text) {
   } catch (_) {
     return flash("That is not valid JSON.");
   }
-  if (!parsed || !Array.isArray(parsed.folders)) return flash("Expected an object with a folders list.");
-  const folders = parsed.folders
-    .filter((folder) => folder && typeof folder.name === "string")
-    .map((folder) => ({
-      id: uid(),
-      name: folder.name.slice(0, 200),
-      collapsed: Boolean(folder.collapsed),
-      items: (Array.isArray(folder.items) ? folder.items : [])
-        .filter((item) => item && typeof item.url === "string" && isOpenable(item.url))
-        .map((item) => ({
-          id: uid(),
-          title: String(item.title || item.url).slice(0, 300),
-          url: item.url,
-        })),
-    }));
-  state = { folders };
-  await commit();
-  flash("Imported " + folders.length + " folder(s). Open tabs were left as normal tabs.");
+  const result = importState(parsed, contexts, uid);
+  if (!result) return flash("Expected an object with a folders list.");
+  await commit(result.state);
+  const missing = result.missing.length > 0 ? ` Missing containers: ${result.missing.join(", ")}.` : "";
+  flash(`Imported ${allSites(result.state).length} site(s). Open tabs were left as normal tabs.${missing}`);
 }
 
 // ---------- wiring ----------
 
 function wire() {
-  $("add-folder").addEventListener("click", async () => {
-    const folder = { id: uid(), name: "New folder", collapsed: false, items: [] };
-    state.folders.push(folder);
-    await saveState();
-    editing = { kind: "folder", id: folder.id };
-    await sync();
-  });
+  $("add-folder").addEventListener("click", () => run(() => addFolder(ROOT)));
   $("new-tab").addEventListener("click", () => browser.tabs.create({}));
   $("toggle-transfer").addEventListener("click", () => {
     const pane = $("transfer");
@@ -525,7 +649,7 @@ function wire() {
     $("toggle-transfer").setAttribute("aria-expanded", String(!pane.hidden));
   });
   $("export").addEventListener("click", async () => {
-    const text = exportSetup();
+    const text = JSON.stringify(exportState(state, contexts), null, 2);
     $("transfer-text").value = text;
     try {
       await navigator.clipboard.writeText(text);
@@ -541,9 +665,15 @@ function wire() {
     importSetup(text).catch(console.error);
   });
 
-  // Dropping an entry on the open-tabs section removes the entry and keeps the tab.
-  acceptDrops($("loose-section"), ({ itemId }) => (itemId ? deleteItem(itemId) : undefined), false);
+  acceptDrops($("essentials"), [DRAG_SITE, DRAG_TAB], inside,
+    (data) => dropInto({ parentId: ESSENTIALS }, data));
+  acceptDrops($("folders"), [DRAG_FOLDER], inside, (data) => dropInto({ parentId: ROOT }, data));
+  // Dropping a site on the open-tabs section removes the entry and keeps the tab.
+  acceptDrops($("loose-section"), [DRAG_SITE], inside, ({ nodeId }) => removeNode(nodeId));
 
+  for (const event of ["onCreated", "onUpdated", "onRemoved"]) {
+    browser.contextualIdentities[event].addListener(scheduleSync);
+  }
   browser.tabs.onCreated.addListener(scheduleSync);
   browser.tabs.onActivated.addListener(scheduleSync);
   browser.tabs.onMoved.addListener(scheduleSync);
