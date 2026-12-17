@@ -1,6 +1,6 @@
 {
   "name": "pinned-folders",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "description": "Pinned Folders: a Firefox sidebar with folders of sites that stay when you close the tab.",

@@ -1,7 +1,7 @@
 // Export and import of the setup as plain JSON. Containers travel by name,
 // because their ids differ per Firefox profile.
 
-import { isFolder } from "./tree.js";
+import { isFolder, toWorkspaces } from "./tree.js";
 
 export const isOpenable = (url) => /^https?:\/\//i.test(url || "");
 
@@ -12,23 +12,23 @@ export function resolveContainer(container, contexts) {
 }
 
 export function exportState(state, contexts) {
-  const site = ({ title, url, container }) => {
-    if (container === undefined) return { title, url };
-    const context = resolveContainer(container, contexts);
-    return { title, url, container: container && (context || container).name };
-  };
+  const nameOf = (container) => container && (resolveContainer(container, contexts) || container).name;
+  const site = ({ title, url, container }) =>
+    (container === undefined ? { title, url } : { title, url, container: nameOf(container) });
   const folder = ({ name, collapsed, children }) =>
     ({ name, collapsed: Boolean(collapsed), children: children.map(node) });
   const node = (entry) => (isFolder(entry) ? folder(entry) : site(entry));
-  return { essentials: state.essentials.map(site), folders: state.folders.map(folder) };
+  const workspace = ({ name, container, children }) =>
+    ({ name, container: nameOf(container), folders: children.map(folder) });
+  return { essentials: state.essentials.map(site), workspaces: state.workspaces.map(workspace) };
 }
 
 const listOf = (value) => (Array.isArray(value) ? value : []);
 
-// Returns null when the input is not a setup. Reads the format of 0.2.0 too,
-// where a folder has "items" instead of "children".
+// Returns null when the input is not a setup. Also reads exports
+// of 0.2.0 (folders with "items") and 0.3.0 (folders without workspaces).
 export function importState(parsed, contexts, newId) {
-  if (!parsed || !Array.isArray(parsed.folders)) return null;
+  if (!parsed || !(Array.isArray(parsed.workspaces) || Array.isArray(parsed.folders))) return null;
   const missing = new Set();
 
   const readContainer = (name) => {
@@ -55,9 +55,19 @@ export function importState(parsed, contexts, newId) {
       .map((child) => (isSite(child) ? site(child) : folder(child))),
   });
 
-  const state = {
-    essentials: listOf(parsed.essentials).filter(isSite).map(site),
-    folders: parsed.folders.filter(isNamed).map(folder),
-  };
+  const foldersOf = (value) => listOf(value).filter(isNamed).map(folder);
+  const workspace = (entry) => ({
+    id: newId(),
+    name: entry.name.slice(0, 200),
+    container: null,
+    ...readContainer(entry.container),
+    children: foldersOf(entry.folders),
+  });
+
+  const essentials = listOf(parsed.essentials).filter(isSite).map(site);
+  const workspaces = listOf(parsed.workspaces).filter(isNamed).map(workspace);
+  const state = workspaces.length > 0
+    ? { essentials, workspaces }
+    : toWorkspaces({ essentials, folders: foldersOf(parsed.folders) });
   return { state, missing: [...missing] };
 }

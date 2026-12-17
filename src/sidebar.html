@@ -7,7 +7,9 @@
 </head>
 <body>
   <main>
+    <input id="search" type="search" placeholder="Search" aria-label="Search sites and tabs">
     <div id="essentials" role="group" aria-label="Essentials"></div>
+    <div id="workspaces" role="group" aria-label="Workspaces"></div>
     <div class="section-head">
       <span>Folders</span>
       <button id="add-folder" type="button">New folder</button>
@@ -16,8 +18,12 @@
     <section id="loose-section">
       <div class="section-head">
         <span>Open tabs</span>
-        <button id="new-tab" type="button">New tab</button>
+        <span class="split">
+          <button id="new-tab" type="button">New tab</button>
+          <button id="new-tab-in" type="button" title="New tab in a container" aria-label="New tab in a container" aria-expanded="false" aria-controls="new-tab-menu" hidden>&#9662;</button>
+        </span>
       </div>
+      <div id="new-tab-menu" hidden></div>
       <div id="loose"></div>
     </section>
   </main>
